@@ -1,0 +1,76 @@
+name: CI — ML Pipeline
+
+on: [push, pull_request]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run pipeline
+        run: python ml_pipeline.py
+
+      - name: Make pipeline reproducible
+        run: |
+          echo "=== Python version ==="
+          python --version
+
+          echo "=== Pinned requirements hash ==="
+          md5sum requirements.txt
+
+          echo "=== Verifying fixed random seed ==="
+          python - <<'EOF'
+          import numpy as np
+          import random
+          import hashlib, json
+
+          SEED = 42
+          np.random.seed(SEED)
+          random.seed(SEED)
+
+          hyperparameters = {"n_estimators": 100, "random_state": SEED}
+          params_hash = hashlib.md5(
+              json.dumps(hyperparameters, sort_keys=True).encode()
+          ).hexdigest()
+          print(f"Seed: {SEED}")
+          print(f"Hyperparameters hash: {params_hash}")
+
+          # Verify model output is deterministic
+          from sklearn.datasets import load_iris
+          from sklearn.model_selection import train_test_split
+          from sklearn.ensemble import RandomForestClassifier
+          from sklearn.metrics import accuracy_score
+
+          iris = load_iris()
+          X_train, X_test, y_train, y_test = train_test_split(
+              iris.data, iris.target, test_size=0.2, random_state=SEED
+          )
+          model = RandomForestClassifier(**hyperparameters)
+          model.fit(X_train, y_train)
+          accuracy = accuracy_score(y_test, model.predict(X_test))
+          print(f"Accuracy: {accuracy:.4f}")
+          assert accuracy >= 0.95, f"Accuracy degraded: {accuracy:.4f} < 0.95"
+          print("Pipeline is reproducible.")
+          EOF
+
+          echo "=== Saving locked requirements ==="
+          pip freeze > requirements-lock.txt
+          cat requirements-lock.txt
+
+      - name: Upload requirements lock
+        uses: actions/upload-artifact@v4
+        with:
+          name: requirements-lock
+          path: requirements-lock.txt

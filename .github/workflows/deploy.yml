@@ -1,0 +1,88 @@
+name: Model Deployment
+
+on:
+  push:
+    branches: [main]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run tests before build
+        run: |
+          pip install -r requirements.txt
+          python ml_pipeline.py
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Docker image (stable v1.0.0)
+        run: |
+          docker build \
+            --build-arg MODEL_VERSION=v1.0.0 \
+            -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:v1.0.0 \
+            -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:stable \
+            .
+          docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:v1.0.0
+          docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:stable
+
+      - name: Build and push Docker image (canary v1.1.0)
+        run: |
+          docker build \
+            --build-arg MODEL_VERSION=v1.1.0 \
+            -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:v1.1.0 \
+            -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:canary \
+            .
+          docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:v1.1.0
+          docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:canary
+
+      - name: Deploy canary (10% traffic)
+        run: |
+          echo "Deploying canary v1.1.0 with 10% traffic split..."
+          echo "MODEL_VERSION=${{ vars.MODEL_VERSION || 'v1.1.0' }}"
+          # В реальном деплое здесь был бы вызов API облачного провайдера:
+          # curl -X POST https://api.cloudprovider/deploy \
+          #   -H "Authorization: Bearer ${{ secrets.CLOUD_TOKEN }}" \
+          #   -d "image=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:v1.1.0&canary=true&weight=10"
+          echo "Canary deployment initiated."
+
+      - name: Health check after deploy
+        run: |
+          echo "Waiting for service to start..."
+          sleep 5
+          # Локальная проверка образа
+          docker run -d --name ml-test \
+            -e MODEL_VERSION=v1.1.0 \
+            -p 5000:5000 \
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:v1.1.0 || \
+          docker run -d --name ml-test \
+            -e MODEL_VERSION=v1.1.0 \
+            -p 5000:5000 \
+            $(docker build -q --build-arg MODEL_VERSION=v1.1.0 .)
+
+          sleep 10
+          curl -f http://localhost:5000/health || (docker logs ml-test && exit 1)
+          curl -s http://localhost:5000/health
+          curl -s -X POST http://localhost:5000/predict \
+            -H "Content-Type: application/json" \
+            -d '{"x": [5.1, 3.5, 1.4, 0.2]}'
+          docker stop ml-test && docker rm ml-test

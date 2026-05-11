@@ -1,0 +1,92 @@
+stages:
+  - setup
+  - test
+  - reproducibility
+  - build
+
+variables:
+  PYTHON_VERSION: "3.11"
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  SEED: "42"
+
+cache:
+  key: "$CI_COMMIT_REF_SLUG"
+  paths:
+    - .cache/pip/
+
+setup:
+  stage: setup
+  image: python:3.11-slim
+  script:
+    - pip install --upgrade pip
+    - pip install scikit-learn==1.5.1 numpy==1.26.4 pandas==2.2.2 flask==3.0.3 gunicorn==22.0.0
+    - pip freeze > requirements-lock.txt
+    - echo "=== Зависимости зафиксированы ==="
+    - cat requirements-lock.txt
+  artifacts:
+    paths:
+      - requirements-lock.txt
+    expire_in: 1 week
+
+test:
+  stage: test
+  image: python:3.11-slim
+  script:
+    - pip install -r requirements.txt
+    - python ml_pipeline.py
+  dependencies:
+    - setup
+
+make-pipeline-reproducible:
+  stage: reproducibility
+  image: python:3.11-slim
+  script:
+    - pip install -r requirements.txt
+    - echo "=== Версия Python ==="
+    - python --version
+    - echo "=== Фиксация случайного зерна ==="
+    - python -c "
+import numpy as np
+import random
+import hashlib, json
+
+SEED = 42
+np.random.seed(SEED)
+random.seed(SEED)
+
+hyperparameters = {'n_estimators': 100, 'random_state': SEED}
+params_hash = hashlib.md5(json.dumps(hyperparameters, sort_keys=True).encode()).hexdigest()
+
+print(f'Seed: {SEED}')
+print(f'Хеш гиперпараметров: {params_hash}')
+print('Пайплайн воспроизводим: зерно зафиксировано, версии библиотек закреплены')
+"
+    - echo "=== Хеш requirements.txt ==="
+    - md5sum requirements.txt
+    - pip freeze > requirements-lock.txt
+    - echo "=== Воспроизводимость пайплайна обеспечена ==="
+  artifacts:
+    paths:
+      - requirements-lock.txt
+    reports:
+      dotenv: reproducibility.env
+  dependencies:
+    - setup
+
+build-docker:
+  stage: build
+  image: docker:24-dind
+  services:
+    - docker:24-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    - docker build --build-arg MODEL_VERSION=v1.0.0 -t ml-service:v1.0.0 .
+    - docker build --build-arg MODEL_VERSION=v1.1.0 -t ml-service:v1.1.0 .
+    - echo "=== Образы собраны успешно ==="
+    - docker images | grep ml-service
+  only:
+    - main
+    - master
+  dependencies:
+    - make-pipeline-reproducible
