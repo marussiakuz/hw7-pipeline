@@ -2,6 +2,43 @@
 
 Проект реализует полный CI/CD-конвейер для ML-модели (RandomForestClassifier на датасете Iris) с Canary-стратегией развёртывания.
 
+## Статус пайплайнов
+
+| CI/CD | Статус | Ссылка |
+|-------|--------|--------|
+| GitHub Actions (CI) | ✅ Passed | https://github.com/marussiakuz/hw7-pipeline/actions |
+| GitHub Actions (Deploy) | ✅ Passed | https://github.com/marussiakuz/hw7-pipeline/actions |
+| GitLab CI | ✅ Passed | https://gitlab.com/phystech-edu/hw7-pipeline/-/pipelines |
+
+## Проверка работы сервиса
+
+![health and predict endpoints](screenshots/health-predict.png))
+
+```
+{"status":"ok","version":"v1.0.0"}
+{"class":"setosa","prediction":0,"version":"v1.0.0"}
+```
+
+## История запуска GitLab CI
+
+**Первый запуск — ошибка `yaml invalid`**
+
+Пайплайн упал с ошибкой:
+```
+.gitlab-ci.yml: could not find expected ':' while scanning a simple key at line 49 column 1
+```
+Причина: многострочный Python-код был встроен напрямую в `script:` через `python -c "..."`. YAML-парсер GitLab не может корректно разобрать код с переносами строк и без отступов внутри кавычек.
+
+**Второй запуск — ошибка `stuck / pending`**
+
+YAML исправила, но пайплайн завис в статусе `Pending (stuck)`. Причина: в группе `phystech-edu` были отключены и instance runners (shared runners GitLab.com), и в группе не было своих runners.
+
+**Решение:** в настройках группы `phystech-edu` → Settings → CI/CD → Runners включила **"Allow projects and subgroups to use instance runners"**. После этого GitLab подключил бесплатные shared runners и пайплайн прошёл за 2:46 со статусом **Passed** (все 4 стадии: setup → test → reproducibility → build).
+
+## Ссылка на блокнот
+
+https://colab.research.google.com/drive/1sG3UjFEaDSe1ifWzjN32KJ1JzrJ21qq1?usp=sharing
+
 ## Структура проекта
 
 ```
