@@ -1,0 +1,68 @@
+version: '3.8'
+
+# Canary deployment: 90% stable (v1.0.0) / 10% canary (v1.1.0)
+# Usage:
+#   Start:    docker compose -f docker-compose.canary.yml up -d
+#   Rollback: ./switch_traffic.sh rollback
+#   Promote:  ./switch_traffic.sh promote
+
+services:
+  app-stable:
+    build:
+      context: .
+      args:
+        MODEL_VERSION: v1.0.0
+    image: ml-service:v1.0.0
+    container_name: ml-service-stable
+    environment:
+      - MODEL_VERSION=v1.0.0
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+    networks:
+      - ml-network
+
+  app-canary:
+    build:
+      context: .
+      args:
+        MODEL_VERSION: v1.1.0
+    image: ml-service:v1.1.0
+    container_name: ml-service-canary
+    environment:
+      - MODEL_VERSION=v1.1.0
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+    networks:
+      - ml-network
+
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: nginx-lb
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      app-stable:
+        condition: service_healthy
+      app-canary:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - ml-network
+
+networks:
+  ml-network:
+    driver: bridge

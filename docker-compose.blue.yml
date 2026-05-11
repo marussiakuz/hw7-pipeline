@@ -1,0 +1,27 @@
+version: '3.8'
+
+# Blue environment — stable version v1.0.0
+services:
+  app-blue:
+    build:
+      context: .
+      args:
+        MODEL_VERSION: v1.0.0
+    image: ml-service:v1.0.0
+    container_name: ml-service-blue
+    environment:
+      - MODEL_VERSION=v1.0.0
+    ports:
+      - "8001:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+
+networks:
+  default:
+    name: ml-network
