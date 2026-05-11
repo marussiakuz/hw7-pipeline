@@ -44,23 +44,8 @@ make-pipeline-reproducible:
     - pip install -r requirements.txt
     - echo "=== Версия Python ==="
     - python --version
-    - echo "=== Фиксация случайного зерна ==="
-    - python -c "
-import numpy as np
-import random
-import hashlib, json
-
-SEED = 42
-np.random.seed(SEED)
-random.seed(SEED)
-
-hyperparameters = {'n_estimators': 100, 'random_state': SEED}
-params_hash = hashlib.md5(json.dumps(hyperparameters, sort_keys=True).encode()).hexdigest()
-
-print(f'Seed: {SEED}')
-print(f'Хеш гиперпараметров: {params_hash}')
-print('Пайплайн воспроизводим: зерно зафиксировано, версии библиотек закреплены')
-"
+    - echo "=== Фиксация случайного зерна и проверка воспроизводимости ==="
+    - python verify_reproducibility.py
     - echo "=== Хеш requirements.txt ==="
     - md5sum requirements.txt
     - pip freeze > requirements-lock.txt
@@ -68,8 +53,6 @@ print('Пайплайн воспроизводим: зерно зафиксир�
   artifacts:
     paths:
       - requirements-lock.txt
-    reports:
-      dotenv: reproducibility.env
   dependencies:
     - setup
 
